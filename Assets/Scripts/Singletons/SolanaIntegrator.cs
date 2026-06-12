@@ -23,7 +23,7 @@ public class SolanaIntegrator : MonoBehaviour
       {
       WalletManager.Instance.SetAccount(newWallet.GetAccount(0));
       if(loggedText)
-    loggedText.text=WalletManager.Instance.Account.PrivateKey.ToString();
+    loggedText.text=WalletManager.Instance.Account.PublicKey.ToString();
       }
     }
     private void OnDisable()
@@ -40,7 +40,7 @@ public class SolanaIntegrator : MonoBehaviour
     }
     else{
       if (loggedText)
-        loggedText.text = account.PrivateKey.ToString();
+        loggedText.text = account.PublicKey.ToString();
     }
     
     WalletManager.Instance.SetAccount(account);

@@ -12,10 +12,13 @@ public class GameManager : MonoBehaviourPunCallbacks
     public Transform point1,point2;
     public GameObject player1;
     public GameObject player2;
-    public Account gameAccount;
+    public Account gameAccount; // Приватный ключ эскроу существует только на мастер-клиенте и никогда не передаётся по сети
+    public string gameAccountPubkey; // Публичный адрес эскроу — единственное, что нужно остальным клиентам
     private string account1,account2;
     public float gameBalance;
     public int player1wins,player2wins;
+    private float nextPlayerScanTime;
+    private bool playersPlaced;
 
     private void Awake()
     {
@@ -24,6 +27,11 @@ public class GameManager : MonoBehaviourPunCallbacks
         {
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            if(PhotonNetwork.IsMasterClient)
+            {
+                gameAccount=new Account();
+                gameAccountPubkey=gameAccount.PublicKey.ToString();
+            }
         }
         else
         {
@@ -33,17 +41,19 @@ public class GameManager : MonoBehaviourPunCallbacks
             Instance.player2wins=player2wins;
             Destroy(gameObject);
         }
-        if(PhotonNetwork.IsMasterClient)
-        {
-         gameAccount=new Account();
-         Debug.Log($"🔒 Private Key: {gameAccount.PrivateKey.Key}");
-        }
+    }
+
+    public override void OnPlayerEnteredRoom(Photon.Realtime.Player newPlayer)
+    {
+        // Сообщаем новому клиенту публичный адрес эскроу
+        if(PhotonNetwork.IsMasterClient && !string.IsNullOrEmpty(gameAccountPubkey))
+        photonView.RPC("SetGameAccountPubkey", newPlayer, gameAccountPubkey);
     }
     
     [PunRPC]
     public void RestartGame(int callerID)
     {
-        if(player1 == null && player2 ==null) return;
+        if(player1 == null || player2 == null) return;
         if (callerID == player1.GetPhotonView().ViewID)
     {
         player1wins++;
@@ -86,8 +96,10 @@ public class GameManager : MonoBehaviourPunCallbacks
 
     void Update()
     {
-        if(player1==null|| player2 == null)
+        // Сканируем сцену не чаще двух раз в секунду, пока не найдены оба игрока
+        if((player1==null || player2 == null) && Time.time >= nextPlayerScanTime)
         {
+            nextPlayerScanTime = Time.time + 0.5f;
             FindAllPlayerObjects();
         }
     }
@@ -100,10 +112,10 @@ public class GameManager : MonoBehaviourPunCallbacks
 
         if (allPlayers.Count > 0) player1 = allPlayers[0].gameObject;
         if (allPlayers.Count > 1) player2 = allPlayers[1].gameObject;
-        if(player1 && player2)
-        if (photonView != null)
+        if(player1 && player2 && !playersPlaced && photonView != null)
     {
-        photonView.RPC("RestartScene", RpcTarget.All); // Вызываем RPC для всех клиентов
+        playersPlaced = true;
+        photonView.RPC("RestartScene", RpcTarget.All); // Расставляем игроков один раз, когда оба найдены
     }
     }
 
@@ -116,7 +128,7 @@ public class GameManager : MonoBehaviourPunCallbacks
         string playerNotification="";
         ulong reward = (ulong)(twoBets-(twoBets/100*5));
 
-        string winnerKey="lolk";
+        string winnerKey=null;
         if(player1&& winner.GetPhotonView().ViewID==player1.GetPhotonView().ViewID)
         {
         winnerKey=account1;
@@ -131,13 +143,13 @@ public class GameManager : MonoBehaviourPunCallbacks
         }
 
         SolanaTransfer transfer = FindObjectOfType<SolanaTransfer>();
-        if(WalletManager.Instance.Account!=null&&gameAccount!=null&&transfer&&!string.IsNullOrEmpty(winnerKey))
+        if(gameAccount!=null&&transfer&&!string.IsNullOrEmpty(winnerKey))
         {
-         transfer.TransferSolDirect(gameAccount, winnerKey,reward,winner.GetPhotonView());
+         _ = transfer.TransferSolDirect(gameAccount, winnerKey,reward,winner.GetPhotonView());
         }
         else
         {
-            winner.GetComponent<PlayerUI>().gameNotificationsTxt.text=$"winnerkey {winnerKey}";
+            winner.GetComponent<PlayerUI>().gameNotificationsTxt.text="Winner wallet is not registered, payout skipped";
         }
     }
 
@@ -190,14 +202,15 @@ public class GameManager : MonoBehaviourPunCallbacks
     }
 
     [PunRPC]
-    public void LoadManagerAccount(string serializedAccount)
+    public void SetGameAccountPubkey(string pubkey)
     {
-      gameAccount=JsonUtility.FromJson<Account>(serializedAccount);
+      gameAccountPubkey=pubkey;
     }
     [PunRPC]
-    public void RequestManagerAccount()
+    public void RequestManagerAccount(PhotonMessageInfo info)
     {
-        string serializedAccount = JsonUtility.ToJson(gameAccount);
-        photonView.RPC("LoadManagerAccount",RpcTarget.Others,serializedAccount);
+        // Отправляем запросившему клиенту только публичный адрес — приватный ключ не покидает мастер-клиент
+        if(!PhotonNetwork.IsMasterClient || string.IsNullOrEmpty(gameAccountPubkey)) return;
+        photonView.RPC("SetGameAccountPubkey",info.Sender,gameAccountPubkey);
     }
 }

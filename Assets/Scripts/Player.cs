@@ -28,8 +28,8 @@ public class Player : MonoBehaviourPunCallbacks
     {
         rb = GetComponent<Rigidbody>();
         view = GetComponent<PhotonView>();
-        if(WalletManager.Instance)
-        WalletManager.Instance.LoadAccount();
+        if (playerUI == null)
+        playerUI = GetComponent<PlayerUI>();
         if (cameraTransform == null)
         {
             Debug.LogError("Камера не прикреплена к игроку. Укажите Transform камеры в инспекторе.");
@@ -96,50 +96,36 @@ public class Player : MonoBehaviourPunCallbacks
     }
     void Transactions()
     {
-        if(Input.GetKeyDown(KeyCode.J)&&!PhotonNetwork.IsMasterClient)
-        {
-            GetComponent<PlayerUI>().Notify("tries to RegisterPlayerAccount");
-            GameManager.Instance.photonView.RPC("RegisterPlayerAccount",  RpcTarget.MasterClient, photonView.ViewID, "no key");
-            GetComponent<PlayerUI>().Notify("after RegisterPlayerAccount");
-        }
         if(WalletManager.Instance.Account==null || !view.IsMine) return;
       if(Input.GetKeyDown(KeyCode.Y))
         {
             try
             {
-             GetComponent<PlayerUI>().Notify("tries to register account");
              GameManager.Instance.photonView.RPC("RegisterPlayerAccount", RpcTarget.MasterClient, photonView.ViewID, WalletManager.Instance.Account.PublicKey.ToString());
-             GetComponent<PlayerUI>().Notify("after to register account");
             }
             catch (Exception e)
             {
-             GetComponent<PlayerUI>().Notify(e.Message);
+             if(playerUI) playerUI.Notify(e.Message);
             }
 
-            //transfer sol to game ccount
-            SolanaTransfer transfer = FindObjectOfType<SolanaTransfer>();
-            if(PhotonNetwork.IsMasterClient)// master client
+            //transfer sol to game account
+            string escrowKey = GameManager.Instance.gameAccountPubkey;
+            if(string.IsNullOrEmpty(escrowKey))
             {
-            if(transfer&&GameManager.Instance.gameAccount!=null)
-            {
-            transfer.TransferSolWithSign(WalletManager.Instance.Account, GameManager.Instance.gameAccount.PublicKey,(ulong)bet,AddressText);
-            GetComponent<PlayerUI>().Notify("tries to transfer with sign");
-            }
-            }
-            else // client
-            {
+             // Адрес эскроу ещё не получен от мастер-клиента — запрашиваем и ждём следующего нажатия
              GameManager.Instance.photonView.RPC("RequestManagerAccount",RpcTarget.MasterClient);
-             if(transfer&&GameManager.Instance.gameAccount!=null)
-             transfer.TransferSolWithSign(WalletManager.Instance.Account, GameManager.Instance.gameAccount.PublicKey,(ulong)bet,AddressText);
-             //GetComponent<PlayerUI>().Notify("tries to transfer with sign"); 
+             if(playerUI) playerUI.Notify("Escrow address not received yet, press Y again");
+             return;
+            }
+            SolanaTransfer transfer = FindObjectOfType<SolanaTransfer>();
+            if(transfer)
+            {
+             _ = transfer.TransferSolWithSign(WalletManager.Instance.Account, escrowKey,(ulong)bet,AddressText);
+             if(playerUI) playerUI.Notify("Sending bet to escrow");
             }
 
-            if(GetComponent<PlayerUI>())
-            GetComponent<PlayerUI>().startPanel.SetActive(false);
-        }
-        if(Input.GetKeyDown(KeyCode.R))
-        {
-            GameManager.Instance.RewardWinner(gameObject);
+            if(playerUI)
+            playerUI.startPanel.SetActive(false);
         }
     }
 
@@ -153,7 +139,8 @@ public class Player : MonoBehaviourPunCallbacks
             {
                 if(GameManager.Instance)
                     {
-                        GameManager.Instance.RestartGame(view.ViewID);
+                        // Заявка на победу обрабатывается только мастер-клиентом
+                        GameManager.Instance.photonView.RPC("RestartGame", RpcTarget.MasterClient, view.ViewID);
                     }
             }
         }
@@ -175,7 +162,6 @@ public class Player : MonoBehaviourPunCallbacks
         Ray ray = playerCamera.ScreenPointToRay(new Vector3(Screen.width / 2, Screen.height / 2, 0));
         if (Physics.Raycast(ray, out RaycastHit hit, shootingDistance))
         {
-            if(playerUI)
             // Проверяем, попали ли мы в игрока
             if (hit.collider.CompareTag("Player"))
             {
@@ -185,7 +171,8 @@ public class Player : MonoBehaviourPunCallbacks
                     targetPhotonView.RPC("TakeDamage", targetPhotonView.Owner, 10); // Передаём урон через RPC
                     if(GameManager.Instance)
                     {
-                        GameManager.Instance.RestartGame(view.ViewID);//photonView.RPC("RestartGame",RpcTarget.MasterClient,view.ViewID);
+                        // Заявка на победу обрабатывается только мастер-клиентом
+                        GameManager.Instance.photonView.RPC("RestartGame", RpcTarget.MasterClient, view.ViewID);
                     }
                     if(playerUI)
                     playerUI.Notify("You hit player");

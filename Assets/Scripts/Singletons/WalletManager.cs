@@ -1,13 +1,11 @@
 using Solana.Unity.Wallet;
-using Solana.Unity.Wallet.Utilities;
 using UnityEngine;
 
 public class WalletManager : MonoBehaviour
 {
     public static WalletManager Instance; // Синглтон для доступа из других классов
-    public Account Account; // Текущий аккаунт
+    public Account Account; // Текущий аккаунт, переживает смену сцен благодаря DontDestroyOnLoad
     public double balance;
-    public string PrivateKey; // Приватный ключ в виде строки
     private void Awake()
     {
         // Создаем Singleton для сохранения объекта
@@ -24,13 +22,5 @@ public class WalletManager : MonoBehaviour
     public void SetAccount(Account account)
     {
         Account = account;
-        PrivateKey = account.PrivateKey.Key;
-    }
-    public void LoadAccount()
-    {
-        if (!string.IsNullOrEmpty(PrivateKey))
-        {
-            Account.PrivateKey.Key = PrivateKey; // Восстанавливаем аккаунт из приватного ключа
-        }
     }
 }
